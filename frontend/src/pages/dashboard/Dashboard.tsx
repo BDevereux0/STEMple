@@ -1,10 +1,13 @@
 import {sessionLogin} from "../login/UserSessionFunction.ts";
 import {useEffect, useState} from "react";
 import "./dashboardStylesheet.css"
+import  {useNavigate} from "react-router-dom";
 
 export function DisplayDashboard() {
     const [userName, setUsername] = useState("");
     const [isLearnClicked, setIsLearnClicked] = useState(false);
+    const navigate = useNavigate()
+
     useEffect(() => {
         console.log("working")
         async function loadUser() {
@@ -36,7 +39,11 @@ export function DisplayDashboard() {
                     </div>
                 )}
                 </div>
+                <button
+                onClick={()=> navigate("/notes")}
 
+                >Notes
+                </button>
                 <button>logout</button>
             </div>
         </>

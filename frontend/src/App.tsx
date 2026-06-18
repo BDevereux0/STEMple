@@ -4,7 +4,7 @@ import Login from "./pages/login/Login.tsx";
 import {Display404} from "./pages/fileNotFound/display404.tsx";
 import {DisplayDashboard} from "./pages/dashboard/Dashboard.tsx";
 import ProtectedRoute from "./pages/dashboard/ProtectedRouteDashboard.tsx";
-
+import NotePage from "./pages/notePage/Notes.tsx";
 
 function App() {
     //this is a prop, which are values/data passed into a component. React passes them as an object parameter
@@ -17,11 +17,17 @@ function App() {
             <Route path={"/dashboard"}
                    element={
                 <ProtectedRoute>
-                <DisplayDashboard/>
+                   <DisplayDashboard/>
                 </ProtectedRoute>
                    }
-                   ></Route>
-
+            ></Route>
+            <Route path={"/notes"}
+                   element={
+                <ProtectedRoute>
+                    <NotePage/>
+                </ProtectedRoute>
+                   }
+           ></Route>
 
         </Routes>
     );
