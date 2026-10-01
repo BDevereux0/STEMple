@@ -19,11 +19,8 @@ public class NoteCardController {
         this.noteCardRepository = noteCardRepository;
     }
 
-    @GetMapping("/api/notecards/{id}")
-    public String test(@PathVariable long id){
-
-        NoteCard nc = noteCardRepository.findSingleNote(id);
-        logger.warn(nc.toString());
-        return "hello world";
+    @GetMapping("/api/notecards/1")
+    public NoteCard test(){
+        return noteCardRepository.findSingleNote(1);
     }
 }

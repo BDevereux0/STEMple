@@ -3,7 +3,7 @@ import { Routes, Route} from "react-router-dom";
 import Login from "./pages/login/Login.tsx";
 import {Display404} from "./pages/fileNotFound/display404.tsx";
 import {DisplayDashboard} from "./pages/dashboard/Dashboard.tsx";
-import ProtectedRoute from "./pages/dashboard/ProtectedRouteDashboard.tsx";
+import ProtectedRoute from "./pages/globalComponents/ProtectedRoute.tsx";
 import NotePage from "./pages/notePage/Notes.tsx";
 
 function App() {

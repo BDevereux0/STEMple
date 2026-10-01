@@ -1,0 +1,9 @@
+.noteSectionGridBox {
+    display: grid;
+    grid-template-columns: auto
+;
+}
+
+.subject-div {
+    color: red;
+}
