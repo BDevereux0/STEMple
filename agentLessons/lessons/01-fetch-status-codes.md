@@ -33,7 +33,39 @@ setTimeout(() => console.log("later"), 1000);
 console.log("now");          // prints first
 ```
 
-Node's classic convention is error-first: `(err, data) => {}`. Doing things *in sequence* means nesting, and each level needs its own error check. That's "callback hell", and it's the problem promises solve.
+Node's classic convention is **error-first**: the callback receives `(err, data)`. If something went wrong, `err` is an `Error` and `data` is empty. Otherwise `err` is `null`.
+
+**The function you call decides what your callback receives.** Your callback's parameters are just the names you give those arguments. If `getUserCb` calls `callback(null, user)` and you write `(err) => ...`, the `user` is still passed, but you have no name to reach it by, so it's lost. To find out what a callback receives, look at how the function calls it.
+
+The result only exists **inside the callback**. The function itself returns `undefined`:
+
+```js
+const user = getUserCb(1, cb);   // ❌ user is undefined; the data isn't here yet
+
+getUserCb(1, (err, user) => {    // ✅ the data arrives here, later
+  if (err) { console.error(err); return; }   // return = stop, don't fall through
+  console.log(user.name);
+});
+```
+
+**Doing two things in sequence:** step 2 needs to wait for step 1, and step 1's result only exists inside its callback. So step 2's call goes **inside** step 1's callback:
+
+```js
+function loadProfile(userId, done) {
+  getUserCb(userId, (err, user) => {
+    if (err) return done(err);                 // pass the failure up and stop
+    getSettingsCb(user.id, (err, settings) => {
+      if (err) return done(err);
+      done(null, { user, settings });          // `user` is still visible here (closure)
+    });
+  });
+}
+```
+
+Notice three things:
+- **Error checks.** Each level has its own error check.
+- **Closure.** The inner callback can still see `user`, because it was defined inside the outer one. That's a closure.
+- **Nesting.** The code drifts right with each step. Five steps gets you "callback hell", and that's the problem promises solve.
 
 ### 2. Promises
 A `Promise` is an object representing a value that isn't ready yet. It's always in one of three states:
@@ -53,7 +85,42 @@ getUser()
   .catch(err => console.error(err))  // catches a rejection from ANY step above
 ```
 
-You can wrap callback APIs yourself with `new Promise((resolve, reject) => { ... })`. That's Drill 2.
+#### Pass a function, don't call one
+`.then`, `.catch`, `setTimeout` and every callback API want a **function** that they will call later:
+
+```js
+p.then(getPosts(1))         // ❌ calls getPosts NOW and passes its result (a promise) to .then
+p.then(() => getPosts(1))   // ✅ passes a function; .then calls it after p fulfills
+```
+
+`.then` silently ignores anything that isn't a function. So the ❌ version doesn't crash. It just runs at the wrong time and the chain skips that step. The same rule applies to `.catch(e) { ... }`: that isn't syntax. Write `.catch((e) => { ... })`.
+
+#### Keeping an earlier value in a chain
+Each `.then` only receives the previous step's value. If the last step needs the results of two earlier steps, nest one `.then` inside the other so a closure keeps the first value:
+
+```js
+function loadProfile(userId) {
+  return getUser(userId).then((user) =>
+    getSettings(user.id).then((settings) => ({ user, settings }))
+  );
+}
+```
+
+Also note the `return` at the start. If you don't return the chain, the caller gets `undefined` instead of a promise.
+
+#### Building your own promise
+`new Promise(executor)` runs `executor(resolve, reject)` **immediately**. You start the slow work there, and you call `resolve(value)` or `reject(error)` once the result is ready. That's usually **inside a callback**:
+
+```js
+function wait(ms) {
+  return new Promise((resolve) => {
+    setTimeout(() => resolve(`waited ${ms}ms`), ms);   // resolve when the timer fires
+  });
+}
+wait(100).then((msg) => console.log(msg));
+```
+
+To wrap an **error-first** callback API, do the same thing. Inside the callback, call `reject(err)` if there's an error and `resolve(data)` otherwise. Pass along the real `Error` object and the real data, not strings you make up. That's Drill 2.
 
 ### 3. async/await
 `async/await` is syntax over promises. It doesn't replace them.
@@ -72,6 +139,25 @@ async function load() {
   }
 }
 ```
+
+With `await`, the "keep an earlier value" problem goes away. Each result is just a variable:
+
+```js
+const user = await getUser(1);              // name on the left, promise on the right
+const settings = await getSettings(user.id);
+return { user, settings };
+```
+
+**Inside `try`, you must `await`.** `try/catch` only catches a rejection while the function is paused on an `await` inside the `try` block:
+
+```js
+try { return getUser(1); }        // ❌ hands back the promise unawaited; a rejection skips your catch
+try { return await getUser(1); }  // ✅ the rejection is thrown here, so catch runs
+```
+
+So the earlier rule "`return await` is pointless" has an exception. It's pointless on a value that isn't a promise, as in `NoteService.ts`, and **required** when you're inside a `try` and want the `catch` to handle the rejection.
+
+**Where to use `try/catch`:** only catch where you can actually *do something* about the error, like returning a fallback such as `null` or showing a message. If you catch an error, log it, and return nothing, the caller receives `undefined` and thinks everything worked. Otherwise, let the rejection reach the caller.
 
 **Event-loop ordering (Drill 0):** synchronous code runs to completion first. Then the *microtasks* run (`.then` callbacks and code after an `await`). Then the *macrotasks* run (`setTimeout`). Run Drill 0 before reading this paragraph if you can.
 
@@ -99,6 +185,26 @@ That's why the status check is your job:
 The body can only be read **once**. Calling `.json()` and then `.text()` throws "body already used".
 
 **The rule:** check `ok`/`status` first, then decide whether to read the body. Never call `.json()` on a response whose status you haven't checked.
+
+**Throwing your own error.** Inside an `async` function, `throw` rejects the returned promise. Use a template literal to include the status code:
+
+```js
+if (!res.ok) throw new Error(`Request failed: ${res.status}`);
+```
+
+Because of the `throw`, you don't need an `else` after it. The function stops there.
+
+---
+
+## Drill map
+
+| Drill | Reread |
+|---|---|
+| 0 | Event-loop ordering |
+| 1 | Callbacks → *Doing two things in sequence* |
+| 2 | *Building your own promise*, *Pass a function*, *Keeping an earlier value* |
+| 3 | async/await, *Where to use try/catch* |
+| 4 | What `fetch` actually does, *Throwing your own error* |
 
 **STEMple's status codes right now:**
 
@@ -145,3 +251,21 @@ Before you branch, commit your current WIP on `main` (the Navbar move, NoteServi
 - Separate the "backend is down" state from the "not logged in" state in `ProtectedRoute` and show a different message for each. (Lesson 2 makes this cleaner.)
 
 **When you're done:** tell me the branch name and I'll review `git diff main...lesson/01-fetch-status`.
+
+---
+
+## Fix it in STEMple
+
+Do the drills first. After that, go to each spot below and fix it with what this lesson taught. The list says **what's wrong** but not how to fix it; that part is yours. Line numbers are from 2026-10-01 and may shift. Each item is also tracked in the Fix list in `PROGRESS.md`.
+
+| # | Where | What's wrong | Reread |
+|---|---|---|---|
+| 01-a | `frontend/src/pages/globalComponents/ProtectedRoute.tsx:17` (`checkSession`) | `.json()` is called before the status is checked. On a 401 with an empty body it throws. | What `fetch` actually does → *The rule* |
+| 01-b | `ProtectedRoute.tsx:18–21` | Only the 200 case sets state. Any other status leaves `sessionLoginBoolean` as `null`, so the page shows "Loading..." forever. | Why this matters in STEMple |
+| 01-c | `ProtectedRoute.tsx:24` (`checkSession();`) | Called without `await` and nothing catches its errors. If the backend is down, `sessionLogin` rethrows and you get `Uncaught (in promise)`. | *Unhandled rejections*, *Where to use try/catch* |
+| 01-d | `frontend/src/pages/notePage/NoteService.ts:24` | Never checks `response.ok`. A 404 or 500 body gets returned as if it were a `NoteCardInterface`. | *Throwing your own error* |
+| 01-e | `NoteService.ts:25` | `return await jsonBody`: `jsonBody` isn't a promise, so the `await` does nothing. | async/await → `await` on a non-promise |
+| 01-f | `frontend/src/pages/notePage/Notes.tsx:17` (`getNote`) | When `getNoteCard()` rejects, the error is unhandled and the page shows nothing. | *Where to use try/catch* |
+
+**Flagged for later** (it's a promise bug, but its lesson owns the UI around it):
+- **01-g, fix in Lesson 4:** `frontend/src/pages/login/Login.tsx:22` (`handleUserSignIn`). `login()` rethrows when the backend is down, and nothing here catches it. The `else` branch is also empty, so bad credentials fail silently.
