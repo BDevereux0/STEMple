@@ -18,7 +18,8 @@ Use Lesson 01 as the template:
 2. **JS fundamentals** — each pattern with a short worked example in a *non-STEMple* domain. Show common wrong versions (❌/✅) where a mistake is likely.
 3. **Concept** sections for the framework/web topic.
 4. **Gotchas**.
-5. **The PR** — branch name, scope, numbered acceptance criteria (last one: all drills PASS), optional stretch.
+5. **The PR** — branch name, scope, numbered acceptance criteria (include "all drills PASS" and "Break it table filled in"), optional stretch.
+   **Break it** table (required): `# · Failure · How to cause it · Expected (write first) · What you saw`. Leave the last two columns blank for the user. Rows: every failure the app scan found for the files this PR touches, plus this lesson's row in the **Break-it backlog** in `PROGRESS.md`. Each "How to cause it" must be concrete and doable in the real app (stop Spring, clear cookies, DevTools *Block request URL* / *Offline* / throttling, a backend breakpoint, a wrong ID). Mark failures this lesson can't fix as "observe only" and add them to the Fix list for the right later lesson. From Lesson 02 on, end with a blank "Your own" row. From Lesson 06 on, add a criterion that each row has an automated test.
 6. **Drill map** — table: drill → section(s) to reread.
 7. **Fix it in STEMple** — always the last section. A table: ID (`NN-a`, `NN-b`, …) · where (file:line + function, dated) · what's wrong (the symptom and why, **never the fix**) · section to reread. The PR's acceptance criteria must cover every row. Add a "Flagged for later" list for misuses that belong to a later lesson. If the app has nothing to fix, write one line saying so.
    Add every row, including the flagged ones, to the **Fix list** in `PROGRESS.md` as ⬜ with "Fix after" set to the right lesson.
@@ -27,6 +28,7 @@ Use Lesson 01 as the template:
 - Header with run command. Optional Drill 0 = predict-the-output, no lookup.
 - Each drill: a comment spec + a stub with `// TODO` whose body still **parses** (the file must run before the user starts).
 - A "Checks — don't edit below" block that prints `PASS`/`FAIL` per requirement.
+- **Sad paths are auto-checked.** Every drill has at least one failure-case check (rejection, bad input, empty/odd response, failure partway through a sequence). Never "reviewed by hand". Make fixtures injectable (e.g. a `failIds` set the checks control) so failures can be triggered without changing the user's function signatures.
 - Run it: every check should FAIL cleanly (no syntax error, no crash that hides later drills).
 
 ## 4. Verify solvability — required, do not skip

@@ -85,6 +85,15 @@ getUser()
   .catch(err => console.error(err))  // catches a rejection from ANY step above
 ```
 
+**Failures travel down the chain.** A rejection skips every `.then` after it until it reaches a `.catch`. If there's no `.catch`, the promise the chain returns rejects with that same error, and the caller gets the failure. That's how a service "lets the rejection reach the caller": it just doesn't catch.
+
+```js
+function getUserName(id) {
+  return getUser(id).then((user) => user.name);   // no .catch here, on purpose
+}
+getUserName(99).catch((e) => console.error(e));    // getUser's Error lands here
+```
+
 #### Pass a function, don't call one
 `.then`, `.catch`, `setTimeout` and every callback API want a **function** that they will call later:
 
@@ -186,6 +195,19 @@ The body can only be read **once**. Calling `.json()` and then `.text()` throws 
 
 **The rule:** check `ok`/`status` first, then decide whether to read the body. Never call `.json()` on a response whose status you haven't checked.
 
+**`ok` doesn't mean "has a JSON body".** Two cases the happy path forgets:
+- **204 No Content** is `ok`, but there's no body, so `.json()` throws. DELETE endpoints often return 204. Check `res.status === 204` before reading the body and return something deliberate, like `null`.
+- **A 200 with a non-JSON body.** A proxy or misconfigured server can send an HTML error page with a 200 status. `.json()` rejects. That's correct: don't catch it and return junk. Let it reject so the caller knows something is wrong.
+
+```js
+async function getSettings() {
+  const res = await fetch("/api/settings");
+  if (!res.ok) throw new Error(`Request failed: ${res.status}`);
+  if (res.status === 204) return null;      // ok, but nothing to parse
+  return res.json();                        // rejects if the body isn't JSON
+}
+```
+
 **Throwing your own error.** Inside an `async` function, `throw` rejects the returned promise. Use a template literal to include the status code:
 
 ```js
@@ -204,7 +226,8 @@ Because of the `throw`, you don't need an `else` after it. The function stops th
 | 1 | Callbacks → *Doing two things in sequence* |
 | 2 | *Building your own promise*, *Pass a function*, *Keeping an earlier value* |
 | 3 | async/await, *Where to use try/catch* |
-| 4 | What `fetch` actually does, *Throwing your own error* |
+| 2, 3 (failure checks) | *Failures travel down the chain*, *Where to use try/catch* |
+| 4 | What `fetch` actually does, *`ok` doesn't mean "has a JSON body"*, *Throwing your own error* |
 
 **STEMple's status codes right now:**
 
@@ -245,6 +268,23 @@ Before you branch, commit your current WIP on `main` (the Navbar move, NoteServi
 5. `Notes.tsx`'s `getNote` handles that thrown error and shows a short message on the page instead of failing silently. To test it, temporarily point the URL at `/api/notecards/2` and you'll get a 404.
 6. `npm run build` and `npm run lint` pass.
 7. All drills in `drills/01.js` print PASS, and you wrote down your Drill 0 prediction before running it.
+8. The **Break it** table below is filled in and committed with the PR.
+
+**Break it**
+
+Code that works when everything goes right is the easy half. For each row, **write the Expected column first**, before you trigger anything, the same way you predicted Drill 0. Then cause the failure and write down what actually happened. If the two don't match, that's either a bug or a gap in your model, and either one is worth finding. Copy this table into the PR description, or into `agentLessons/breakit/01.md` on your branch.
+
+| # | Failure | How to cause it | Expected (write first) | What you saw |
+|---|---|---|---|---|
+| 1 | Not logged in | Clear cookies, go to `/dashboard` | | |
+| 2 | Backend down | Stop Spring, reload `/dashboard` | | |
+| 3 | Request blocked | DevTools → Network → right-click `/api/me` → *Block request URL*, reload | | |
+| 4 | Note doesn't exist | Temporarily point `getNoteCard` at `/api/notecards/2` | | |
+| 5 | Backend down on the notes page | Log in, open `/notes`, stop Spring, trigger `getNote` again | | |
+| 6 | Backend slow | Put a breakpoint in `UserSessionController`'s `/api/me` handler and reload `/dashboard`. Wait 30s. | | |
+| 7 | *Your own:* one failure not listed here | | | |
+
+Row 6 is **observe only**. You can't fix it with this lesson's tools. Note what happens, and it's logged as 01-i for Lesson 3. Not everything you find has to be fixed in this PR, but everything you find has to be either fixed or tracked.
 
 **Stretch (optional)**
 - Write `checkSession` once with a `.then/.catch` chain, then convert it to `async/await`, and commit both versions so the diff shows the change.
@@ -269,3 +309,5 @@ Do the drills first. After that, go to each spot below and fix it with what this
 
 **Flagged for later** (it's a promise bug, but its lesson owns the UI around it):
 - **01-g, fix in Lesson 4:** `frontend/src/pages/login/Login.tsx:22` (`handleUserSignIn`). `login()` rethrows when the backend is down, and nothing here catches it. The `else` branch is also empty, so bad credentials fail silently.
+- **01-h, fix in Lesson 2:** `ProtectedRoute.tsx`. After this lesson, "backend down" and "not logged in" both redirect to `/login`. An outage isn't a logged-out user: sending them to a login form that can't work hides the real problem. Lesson 2's typed results let you tell the two apart.
+- **01-i, fix in Lesson 3:** `UserSessionFunction.ts` `sessionLogin`, and every `fetch` call. A backend that accepts the connection but never answers makes `fetch` wait for minutes (browsers have no short default timeout), so the page sits on "Loading..." again. Break-it row 6 shows it.

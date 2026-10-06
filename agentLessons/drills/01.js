@@ -6,9 +6,11 @@
 const pass = (name, ok) => console.log(`${ok ? "PASS" : "FAIL"}  ${name}`);
 
 // A fake "database" call in old-school callback style: (error, data) => ...
+// The checks add ids to `failIds` to make a lookup fail partway through a sequence.
+const failIds = new Set();
 function getNoteCb(id, callback) {
   setTimeout(() => {
-    if (id < 1) callback(new Error(`no note ${id}`), null);
+    if (id < 1 || failIds.has(id)) callback(new Error(`no note ${id}`), null);
     else callback(null, { id, front: `front ${id}` });
   }, 50);
 }
@@ -41,7 +43,8 @@ async function drill0() {
 // Using ONLY getNoteCb (no promises, no async/await):
 //   - get note 1, and only after it arrives, get note 2
 //   - on success call done(null, [note1, note2])
-//   - if either call errors, call done(err) once and stop  (reviewed by hand, not auto-checked)
+//   - if either call errors, call done(err) exactly once and stop
+//     (checked: note 2 fails after note 1 succeeded)
 // Notice how the nesting feels — that's the motivation for promises.
 // ─────────────────────────────────────────────────────────────
 function getTwoNotesCb(done) {
@@ -61,6 +64,7 @@ function getTwoNotesCb(done) {
 //     note object or rejects with the Error that getNoteCb gave you.
 // 2b. getTwoNotesThen(): use getNote and a .then() chain (no async/await)
 //     to return a Promise of [note1, note2], fetched one after the other.
+//     If either lookup fails, the returned Promise rejects with that Error.
 // ─────────────────────────────────────────────────────────────
 function getNote(id) {
   // TODO
@@ -74,7 +78,7 @@ function getTwoNotesThen() {
 // Drill 3 — async/await.  Reread: "async/await", "Inside try, you must
 // await", "Where to use try/catch"
 // 3a. getTwoNotesAwait(): same result as 2b, written with await.
-//     If a fetch fails, let the rejection reach the caller.  (reviewed by hand)
+//     If a lookup fails, let the rejection reach the caller (checked).
 // 3b. getNoteOrNull(id): resolves with the note, or with null on error.
 //     It must NEVER reject.
 // ─────────────────────────────────────────────────────────────
@@ -91,8 +95,10 @@ async function getNoteOrNull(id) {
 // "Throwing your own error"
 // Node has the same Response class browsers do. loadJson(response) must:
 //   - resolve with the parsed body when response.ok
+//   - resolve with null on 204 No Content (ok, but there is no body to parse)
 //   - otherwise throw an Error whose message includes the status code
-//   - NEVER call response.json() on a non-ok response
+//   - NEVER call response.json() on a non-ok response or a 204
+//   - if an ok response's body isn't valid JSON, reject (don't resolve with junk)
 // ─────────────────────────────────────────────────────────────
 async function loadJson(response) {
   // TODO
@@ -107,7 +113,11 @@ const withTimeout = (p, ms = 500) =>
 async function check(name, fn) {
   try { pass(name, await withTimeout(Promise.resolve().then(fn))); }
   catch (e) { pass(`${name} (threw: ${e.message})`, false); }
+  finally { failIds.clear(); }
 }
+
+// Resolves true if `p` rejects with an Error, false if it fulfills.
+const rejectsWithError = (p) => p.then(() => false, (e) => e instanceof Error);
 
 async function main() {
   console.log("── Drill 0 ──");
@@ -117,6 +127,14 @@ async function main() {
   await check("callbacks: done(null, [note1, note2])", () =>
     new Promise((resolve) => {
       getTwoNotesCb((err, notes) => resolve(!err && notes?.[0]?.id === 1 && notes?.[1]?.id === 2));
+    })
+  );
+  await check("callbacks: note 2 fails -> done(err) called exactly once", () =>
+    new Promise((resolve) => {
+      failIds.add(2);
+      const calls = [];
+      getTwoNotesCb((...args) => calls.push(args));
+      setTimeout(() => resolve(calls.length === 1 && calls[0][0] instanceof Error), 200);
     })
   );
 
@@ -132,11 +150,19 @@ async function main() {
     const two = await p;
     return two?.[0]?.id === 1 && two?.[1]?.id === 2;
   });
+  await check(".then chain: note 2 fails -> rejects with an Error", () => {
+    failIds.add(2);
+    return rejectsWithError(Promise.resolve().then(getTwoNotesThen));
+  });
 
   console.log("── Drill 3 ──");
   await check("await: [note1, note2]", async () => {
     const two = await getTwoNotesAwait();
     return two?.[0]?.id === 1 && two?.[1]?.id === 2;
+  });
+  await check("await: note 2 fails -> rejects with an Error", () => {
+    failIds.add(2);
+    return rejectsWithError(getTwoNotesAwait());
   });
   await check("getNoteOrNull(1) -> note", async () => (await getNoteOrNull(1))?.id === 1);
   await check("getNoteOrNull(0) -> null (no rejection)", async () => (await getNoteOrNull(0)) === null);
@@ -146,7 +172,22 @@ async function main() {
     const ok = new Response(JSON.stringify({ id: 1, back: "hi" }), { status: 200 });
     return (await loadJson(ok))?.back === "hi";
   });
-  for (const [label, status, body] of [["empty 401", 401, ""], ["404", 404, JSON.stringify({ error: "Not Found" })]]) {
+  await check("204 -> null, without calling .json()", async () => {
+    const res = new Response(null, { status: 204 });
+    let jsonCalled = false;
+    res.json = () => { jsonCalled = true; return Promise.reject(new SyntaxError("Unexpected end of JSON input")); };
+    return (await loadJson(res)) === null && !jsonCalled;
+  });
+  await check("200 with an HTML body -> rejects with an Error", () =>
+    rejectsWithError(Promise.resolve().then(() =>
+      loadJson(new Response("<html>Bad Gateway</html>", { status: 200 }))
+    ))
+  );
+  for (const [label, status, body] of [
+    ["empty 401", 401, ""],
+    ["404", 404, JSON.stringify({ error: "Not Found" })],
+    ["500", 500, JSON.stringify({ error: "Internal Server Error" })],
+  ]) {
     await check(`${label} -> throws Error mentioning ${status}, without calling .json()`, async () => {
       const res = new Response(body, { status });
       let jsonCalled = false;
